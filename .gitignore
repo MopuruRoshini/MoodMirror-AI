@@ -1,0 +1,48 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Model weights and caches
+.weights/
+.cache/
+.deepface/
+*.h5
+*.onnx
+*.pt
+*.pth
+*.keras
+
+# Logs and databases
+*.log
+*.db
+*.sqlite3
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local AI evaluation datasets and model caches
+backend/.eval_cache/
+backend/.model_cache/
+backend/.weights/
+
+# Local ML configuration
+backend/.keras/
+
+# Generated TypeScript build information
+*.tsbuildinfo

@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #f4ebdd;
+    color: #44382f;
+    font-family: "DM Sans", system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+/* Warm Living Moodscape Canvas & Paper Grain */
+.moodscape-canvas {
+  background-color: #f4ebdd;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(240, 120, 72, 0.11), transparent 38%),
+    radial-gradient(circle at 88% 14%, rgba(216, 230, 91, 0.16), transparent 36%),
+    radial-gradient(circle at 75% 84%, rgba(217, 138, 181, 0.12), transparent 42%),
+    radial-gradient(circle at 18% 82%, rgba(36, 77, 59, 0.07), transparent 40%);
+  position: relative;
+}
+
+.paper-grain::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.editorial-card {
+  background: #fff9f0;
+  border: 1px solid rgba(68, 56, 47, 0.11);
+  box-shadow: 0 18px 42px -12px rgba(68, 56, 47, 0.09), 0 3px 10px rgba(68, 56, 47, 0.04);
+}
+
+.editorial-card-soft {
+  background: rgba(255, 249, 240, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(68, 56, 47, 0.1);
+  box-shadow: 0 12px 30px -10px rgba(68, 56, 47, 0.07);
+}
+
+.editorial-card-hover {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.editorial-card-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(240, 120, 72, 0.38);
+  box-shadow: 0 24px 52px -12px rgba(68, 56, 47, 0.14), 0 8px 20px rgba(240, 120, 72, 0.1);
+}
+
+/* Custom warm scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #efe3d0;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(68, 56, 47, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(240, 120, 72, 0.65);
+}
+
+@keyframes scanBeamWarm {
+  0% {
+    top: 4%;
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    top: 92%;
+    opacity: 0.3;
+  }
+}
+
+.animate-scan-beam {
+  animation: scanBeamWarm 1.9s ease-in-out infinite alternate;
+}

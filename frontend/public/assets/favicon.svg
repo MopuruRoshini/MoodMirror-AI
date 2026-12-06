@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="MoodMirror AI logo">
+  <defs>
+    <clipPath id="mm-left-half">
+      <rect x="0" y="0" width="30.6" height="64" />
+    </clipPath>
+    <clipPath id="mm-right-half">
+      <rect x="32.4" y="0" width="31.6" height="64" />
+    </clipPath>
+    <clipPath id="mm-inner-glass">
+      <ellipse cx="31.5" cy="32.5" rx="13.7" ry="17.3" />
+    </clipPath>
+  </defs>
+
+  <!-- Outer Forest Green medallion -->
+  <circle cx="32" cy="32" r="30" fill="#244D3B" />
+
+  <!-- Subtle Coral reflection tint inside right half of mirror -->
+  <g clip-path="url(#mm-inner-glass)">
+    <rect x="31.5" y="14" width="16" height="37" fill="#F07848" fill-opacity="0.22" />
+  </g>
+
+  <!-- Dual-tone oval mirror bezel: Left Warm Cream, Right Coral Orange -->
+  <ellipse
+    cx="31.5"
+    cy="32.5"
+    rx="14.85"
+    ry="18.45"
+    stroke="#FFF9F0"
+    stroke-width="2.3"
+    clip-path="url(#mm-left-half)"
+  />
+  <ellipse
+    cx="31.5"
+    cy="32.5"
+    rx="14.85"
+    ry="18.45"
+    stroke="#F07848"
+    stroke-width="2.3"
+    clip-path="url(#mm-right-half)"
+  />
+
+  <!-- Minimalist expressive eyes -->
+  <circle cx="25.2" cy="29.2" r="2.0" fill="#FFF9F0" />
+  <circle cx="37.8" cy="29.2" r="2.0" fill="#FF725E" />
+
+  <!-- Serene smile crescent -->
+  <path
+    d="M25.0 35.8C28.2 39.8 34.8 39.8 38.0 35.8C34.8 42.6 28.2 42.6 25.0 35.8Z"
+    fill="#FFF9F0"
+  />
+
+  <!-- Crisp 4-point AI sparkle -->
+  <path
+    d="M48.2 9.8L49.33 14.07L53.6 15.2L49.33 16.33L48.2 20.6L47.07 16.33L42.8 15.2L47.07 14.07L48.2 9.8Z"
+    fill="#FFF9F0"
+  />
+</svg>
