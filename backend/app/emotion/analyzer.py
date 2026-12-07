@@ -120,6 +120,199 @@ def _get_hse_session() -> Tuple[ort.InferenceSession, str]:
     return _hse_session, _hse_input_name  # type: ignore[return-value]
 
 
+def normalize_expression_label(raw: str) -> str:
+    cleaned = raw.strip().lower()
+    if cleaned in EXPRESSION_MAP:
+        return EXPRESSION_MAP[cleaned]
+    for label in ALL_EXPRESSIONS:
+        if label.lower() == cleaned:
+            return label
+    return "Neutral"
+
+
+def compute_mood_score(distribution: Dict[str, float]) -> int:
+    if not distribution:
+        return 70
+    total_weight = sum(distribution.values()) or 100.0
+    score = sum(
+        (val / total_weight) * EXPRESSION_SCORE_WEIGHTS.get(expr, 65)
+        for expr, val in distribution.items()
+    )
+    return max(10, min(98, int(round(score))))
+
+
+def _decode_base64_image(image_base64: str) -> np.ndarray:
+    payload = image_base64.strip()
+    if "," in payload and payload.startswith("data:"):
+        payload = payload.split(",", 1)[1]
+    img_bytes = base64.b64decode(payload)
+    arr = np.frombuffer(img_bytes, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None or img.size == 0:
+        raise ValueError("Unable to decode image frame.")
+    return img
+
+
+def detect_and_align_face(img_bgr: np.ndarray) -> Tuple[List[Dict[str, int]], Optional[np.ndarray], float]:
+    """
+    Detect faces using YuNet (with 5-point facial landmarks for eye alignment),
+    returning bounding boxes in original image coordinates, the aligned RGB face crop,
+    and detector confidence.
+    """
+    from deepface.modules import detection
+
+    os.environ["yunet_score_threshold"] = "0.60"
+    h_img, w_img = img_bgr.shape[:2]
+
+    try:
+        extracted = detection.extract_faces(
+            img_path=img_bgr,
+            detector_backend="yunet",
+            enforce_detection=True,
+            align=True,
+            expand_percentage=8,
+            color_face="rgb",
+            normalize_face=False,
+        )
+    except Exception:
+        extracted = []
+
+    if extracted:
+        # Sort by face area descending so primary subject comes first
+        extracted.sort(
+            key=lambda item: int(item["facial_area"].get("w", 0)) * int(item["facial_area"].get("h", 0)),
+            reverse=True,
+        )
+        boxes: List[Dict[str, int]] = []
+        for item in extracted:
+            area = item["facial_area"]
+            bx = max(0, int(area.get("x", 0)))
+            by = max(0, int(area.get("y", 0)))
+            bw = min(w_img - bx, int(area.get("w", 0)))
+            bh = min(h_img - by, int(area.get("h", 0)))
+            if bw > 0 and bh > 0:
+                boxes.append({"x": bx, "y": by, "w": bw, "h": bh})
+
+        if boxes:
+            primary_face_rgb = extracted[0]["face"].astype(np.uint8)
+            det_conf = float(extracted[0].get("confidence") or 0.85)
+            return boxes, primary_face_rgb, det_conf
+
+    # Fallback: OpenCV Haar only if YuNet returned nothing (e.g. unusual aspect ratio)
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    cascade = _get_face_cascade()
+    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(MIN_FACE_PX, MIN_FACE_PX))
+    if len(faces) > 0:
+        sorted_faces = sorted(faces, key=lambda b: int(b[2]) * int(b[3]), reverse=True)
+        boxes = [{"x": int(x), "y": int(y), "w": int(w), "h": int(h)} for (x, y, w, h) in sorted_faces]
+        p = boxes[0]
+        pad_x = int(p["w"] * 0.08)
+        pad_y = int(p["h"] * 0.08)
+        x1 = max(0, p["x"] - pad_x)
+        y1 = max(0, p["y"] - pad_y)
+        x2 = min(w_img, p["x"] + p["w"] + pad_x)
+        y2 = min(h_img, p["y"] + p["h"] + pad_y)
+        crop_bgr = img_bgr[y1:y2, x1:x2]
+        if crop_bgr.size > 0:
+            return boxes, cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB), 0.70
+
+    return [], None, 0.0
+
+
+def assess_face_quality(
+    face_rgb: np.ndarray,
+    box: Dict[str, int],
+) -> Dict[str, Any]:
+    """
+    Evaluate brightness, contrast, Laplacian sharpness, and face dimensions.
+    Reject frames that are too dark, overexposed, blurry, low-contrast, or too small.
+    """
+    fh, fw = int(box["h"]), int(box["w"])
+    ycrcb = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2YCrCb)
+    luminance = ycrcb[:, :, 0].astype(np.float32)
+
+    brightness = float(np.mean(luminance))
+    contrast = float(np.std(luminance))
+    gray = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2GRAY)
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+    issues: List[str] = []
+    if fw < MIN_FACE_PX or fh < MIN_FACE_PX:
+        issues.append(f"Face too small ({fw}x{fh}px; move closer to camera)")
+    if brightness < MIN_BRIGHTNESS:
+        issues.append("Frame too dark; increase front lighting")
+    elif brightness > MAX_BRIGHTNESS:
+        issues.append("Frame overexposed; reduce direct glare")
+    if contrast < MIN_CONTRAST_STD:
+        issues.append("Low facial contrast; avoid strong backlighting")
+    if sharpness < MIN_SHARPNESS_LAPLACIAN:
+        issues.append("Image too blurry; hold steady during scan")
+
+    passed = len(issues) == 0
+    if not passed:
+        status = "Poor"
+    elif brightness < 55 or contrast < 26 or sharpness < 45:
+        status = "Fair"
+    else:
+        status = "Good"
+
+    # Weighted quality score in [0.1, 1.0] for temporal aggregation
+    q_score = (
+        0.4 * min(1.0, sharpness / 120.0)
+        + 0.35 * min(1.0, contrast / 55.0)
+        + 0.25 * (1.0 - min(1.0, abs(brightness - 128.0) / 110.0))
+    )
+
+    return {
+        "passed": passed,
+        "status": status,
+        "brightness": round(brightness, 1),
+        "contrast": round(contrast, 1),
+        "sharpness": round(sharpness, 1),
+        "face_width": fw,
+        "face_height": fh,
+        "issues": issues,
+        "quality_weight": max(0.1, float(q_score)),
+    }
+
+
+def _apply_gentle_lighting_normalization(face_rgb: np.ndarray, contrast: float) -> np.ndarray:
+    """Apply subtle CLAHE on LAB L-channel only when contrast is moderately low."""
+    if contrast >= 34.0:
+        return face_rgb
+    lab = cv2.cvtColor(face_rgb, cv2.COLOR_RGB2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+    l_norm = clahe.apply(l_chan)
+    merged = cv2.merge((l_norm, a_chan, b_chan))
+    return cv2.cvtColor(merged, cv2.COLOR_LAB2RGB)
+
+
+def _predict_hse_batch(faces_rgb: List[np.ndarray]) -> List[Dict[str, float]]:
+    sess, inp_name = _get_hse_session()
+    blobs = []
+    for rgb in faces_rgb:
+        x = cv2.resize(rgb, (260, 260), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255.0
+        x[..., 0] = (x[..., 0] - 0.485) / 0.229
+        x[..., 1] = (x[..., 1] - 0.456) / 0.224
+        x[..., 2] = (x[..., 2] - 0.406) / 0.225
+        blobs.append(x.transpose(2, 0, 1))
+    logits = sess.run(None, {inp_name: np.stack(blobs, axis=0)})[0]
+    outputs: List[Dict[str, float]] = []
+    for row in logits:
+        e = np.exp(row - np.max(row))
+        probs = e / e.sum()
+        outputs.append({HSE_LABELS[i]: float(probs[i]) for i in range(7)})
+    return outputs
+
+
+def classify_face_crops_batch(faces_rgb: List[np.ndarray]) -> List[Dict[str, float]]:
+    """Run lightweight HSEmotion ONNX inference without loading PyTorch/ViT."""
+    if not faces_rgb:
+        return []
+    return _predict_hse_batch(faces_rgb)
+
+
 def _compute_reliability(
     distribution_pct: Dict[str, float],
     valid_frames: int,
